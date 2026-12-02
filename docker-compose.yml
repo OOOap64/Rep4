@@ -1,0 +1,82 @@
+# ============================================================================
+# Docker Compose для развёртывания сайта с доменом и HTTPS.
+#
+# Схема работы:
+#   Интернет -> Caddy (порты 80/443, TLS-сертификат) -> web (Gunicorn:5000)
+#            -> файл sqlite.db на хосте
+#
+# Перед запуском:
+#   1. В файле .env укажите DOMAIN=ваш-домен.ru и надёжный JWT_SECRET_KEY.
+#   2. DNS-запись A домена должна указывать на IP сервера.
+#   3. Откройте порты 80 и 443 на сервере/файрволе.
+# ============================================================================
+
+name: taskboard
+
+services:
+  # --------------------------------------------------------------------------
+  # web — само Flask-приложение, запущенное production-сервером Gunicorn.
+  # Наружу порт 5000 не публикуется: доступ только через Caddy.
+  # --------------------------------------------------------------------------
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: taskboard-web:latest
+    env_file:
+      - .env
+    environment:
+      # Cookies с JWT должны передаваться только по HTTPS.
+      JWT_COOKIE_SECURE: "true"
+    volumes:
+      # База данных хранится на хосте, поэтому данные не теряются при пересборке.
+      - ./sqlite.db:/app/sqlite.db
+    expose:
+      - "5000"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/').read()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - appnet
+
+  # --------------------------------------------------------------------------
+  # caddy — reverse proxy и автоматический HTTPS (Let's Encrypt).
+  # Caddy сам получает и продлевает сертификат для домена из переменной DOMAIN.
+  # --------------------------------------------------------------------------
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # Берётся из .env (переменная DOMAIN) или из окружения хоста.
+      DOMAIN: ${DOMAIN:-example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      - appnet
+
+# Именованные тома: сертификаты и служебные данные Caddy переживают перезапуск.
+volumes:
+  caddy_data:
+  caddy_config:
+
+# Отдельная внутренняя сеть, по которой web и caddy видят друг друга по именам.
+networks:
+  appnet:
+    driver: bridge

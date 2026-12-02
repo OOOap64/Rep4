@@ -1,0 +1,24 @@
+# Домен подставляется из переменной окружения DOMAIN
+# (задаётся в docker-compose.yml, значение берётся из .env).
+{$DOMAIN} {
+	# Сжатие ответов для уменьшения трафика.
+	encode zstd gzip
+
+	# Все запросы перенаправляются в контейнер web на порт 5000.
+	reverse_proxy web:5000
+
+	# Базовые заголовки безопасности.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Логи в stdout, чтобы их было видно через `docker compose logs`.
+	log {
+		output stdout
+		format console
+	}
+}

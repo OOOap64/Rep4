@@ -60,7 +60,7 @@ services:
       - "443:443/udp"
     environment:
       # Берётся из .env (переменная DOMAIN) или из окружения хоста.
-      DOMAIN: ${DOMAIN:-example.com}
+      DOMAIN: mabale.ru
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
